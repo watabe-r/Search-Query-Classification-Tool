@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google広告 検索語句 自動判別アプリ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen py-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <!-- ヘッダー -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h1 class="text-3xl font-bold text-gray-900 mb-2">Google広告 検索語句 自動判別アプリ</h1>
+            <p class="text-gray-600">検索語句CSVを読み込んで、配信対象か除外対象かを自動判定します</p>
+        </div>
+
+        <!-- Step 1: サービス概要 -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-bold text-gray-900 mb-4">📝 Step 1: サービス概要を入力</h2>
+            <textarea
+                id="serviceDescription"
+                class="w-full h-32 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                placeholder="例：&#10;・交通事故被害者向けの弁護士サービス&#10;・示談交渉・後遺障害等級認定・慰謝料増額が主な支援内容&#10;・弁護士特約利用可能、初回相談・着手金無料&#10;・全国74拠点対応"
+            >交通事故被害者向けの弁護士サービス
+・示談交渉・後遺障害等級認定・慰謝料増額が主な支援内容
+・弁護士特約利用可能、初回相談・着手金無料
+・全国74拠点対応</textarea>
+        </div>
+
+        <!-- Step 2: CSVアップロード -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-bold text-gray-900 mb-4">📁 Step 2: CSVファイルをアップロード</h2>
+
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                    検索語句CSV（必須）
+                </label>
+                <input
+                    type="file"
+                    id="searchTermsCsv"
+                    accept=".csv"
+                    class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                >
+                <p class="mt-1 text-sm text-gray-500">Google広告の「検索語句レポート」のCSVファイル</p>
+            </div>
+
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                    学習データCSV（任意）
+                </label>
+                <input
+                    type="file"
+                    id="learningDataCsv"
+                    accept=".csv"
+                    class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-green-50 file:text-green-700 hover:file:bg-green-100"
+                >
+                <p class="mt-1 text-sm text-gray-500">過去に判定した「検索語句,判定」形式のCSVファイル</p>
+            </div>
+        </div>
+
+        <!-- Step 3: 判定実行 -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <button
+                id="executeButton"
+                onclick="executeJudgment()"
+                class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition duration-200 disabled:bg-gray-400 disabled:cursor-not-allowed"
+            >
+                ⚡ 判定を実行
+            </button>
+
+            <!-- 進捗表示 -->
+            <div id="progressContainer" class="mt-4 hidden">
+                <div class="bg-gray-200 rounded-full h-4 overflow-hidden">
+                    <div id="progressBar" class="bg-blue-600 h-4 transition-all duration-300" style="width: 0%"></div>
+                </div>
+                <p id="progressText" class="text-sm text-gray-600 mt-2 text-center"></p>
+            </div>
+        </div>
+
+        <!-- 結果表示 -->
+        <div id="resultsContainer" class="hidden">
+            <!-- 統計情報 -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">📊 判定結果統計</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="statsContainer"></div>
+            </div>
+
+            <!-- カテゴリ別統計 -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">🏷️ カテゴリ別統計</h2>
+                <div id="categoryStats" class="space-y-2"></div>
+            </div>
+
+            <!-- 結果プレビュー -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">👀 結果プレビュー</h2>
+
+                <!-- タブ -->
+                <div class="border-b border-gray-200 mb-4">
+                    <nav class="-mb-px flex space-x-8">
+                        <button onclick="showTab('ok')" id="tabOk" class="tab-button border-b-2 border-blue-500 py-4 px-1 text-sm font-medium text-blue-600">
+                            ◯判定（配信OK）
+                        </button>
+                        <button onclick="showTab('ng')" id="tabNg" class="tab-button border-b-2 border-transparent py-4 px-1 text-sm font-medium text-gray-500 hover:text-gray-700 hover:border-gray-300">
+                            ✖︎判定（除外推奨）
+                        </button>
+                    </nav>
+                </div>
+
+                <!-- プレビューテーブル -->
+                <div class="overflow-x-auto">
+                    <div id="previewOk" class="preview-content">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">検索語句</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">判定</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">理由</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">カテゴリ</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">フィードバック</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tableBodyOk" class="bg-white divide-y divide-gray-200"></tbody>
+                        </table>
+                    </div>
+                    <div id="previewNg" class="preview-content hidden">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">検索語句</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">判定</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">理由</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">カテゴリ</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">フィードバック</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tableBodyNg" class="bg-white divide-y divide-gray-200"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- アクションボタン -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <button
+                        onclick="downloadCSV()"
+                        class="bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-6 rounded-lg transition duration-200"
+                    >
+                        💾 判定結果をCSVでダウンロード
+                    </button>
+                    <button
+                        id="retrainButton"
+                        onclick="retrainModel()"
+                        class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 px-6 rounded-lg transition duration-200"
+                    >
+                        🔄 フィードバックで再学習
+                    </button>
+                </div>
+                <p class="mt-2 text-sm text-gray-600 text-center">
+                    <span id="feedbackCount">0</span>件のフィードバックが記録されています
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- フィードバックモーダル -->
+    <div id="feedbackModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-6 max-w-md w-full mx-4">
+            <h3 class="text-lg font-bold text-gray-900 mb-4">判定の修正</h3>
+            <p class="text-sm text-gray-600 mb-2">検索語句:</p>
+            <p id="feedbackQuery" class="text-lg font-semibold text-gray-900 mb-4"></p>
+
+            <p class="text-sm text-gray-600 mb-2">現在の判定:</p>
+            <p id="feedbackCurrent" class="text-lg mb-4"></p>
+
+            <p class="text-sm text-gray-600 mb-2">正しい判定を選択してください:</p>
+            <div class="space-y-2 mb-6">
+                <button
+                    onclick="submitFeedback('配信対象')"
+                    class="w-full bg-green-100 hover:bg-green-200 text-green-800 font-semibold py-3 px-4 rounded-lg transition duration-200"
+                >
+                    ◯ 配信対象
+                </button>
+                <button
+                    onclick="submitFeedback('除外対象')"
+                    class="w-full bg-red-100 hover:bg-red-200 text-red-800 font-semibold py-3 px-4 rounded-lg transition duration-200"
+                >
+                    ✖︎ 除外対象
+                </button>
+            </div>
+
+            <button
+                onclick="closeFeedbackModal()"
+                class="w-full bg-gray-300 hover:bg-gray-400 text-gray-800 font-semibold py-2 px-4 rounded-lg transition duration-200"
+            >
+                キャンセル
+            </button>
+        </div>
+    </div>
+
+    <script>
+        let searchTermsData = [];
+        let learningData = [];
+        let judgmentResults = [];
+        let feedbackData = new Map(); // search_query -> corrected_label
+        let currentFeedbackQuery = null;
+        const API_BASE_URL = 'http://localhost:5001/api';
+
+        // タブ切り替え
+        function showTab(tab) {
+            const tabs = ['ok', 'ng'];
+            tabs.forEach(t => {
+                document.getElementById(`tab${t.charAt(0).toUpperCase() + t.slice(1)}`).className =
+                    t === tab
+                        ? 'tab-button border-b-2 border-blue-500 py-4 px-1 text-sm font-medium text-blue-600'
+                        : 'tab-button border-b-2 border-transparent py-4 px-1 text-sm font-medium text-gray-500 hover:text-gray-700 hover:border-gray-300';
+
+                document.getElementById(`preview${t.charAt(0).toUpperCase() + t.slice(1)}`).className =
+                    t === tab ? 'preview-content' : 'preview-content hidden';
+            });
+        }
+
+        // CSVファイル読み込み
+        function readCSV(file) {
+            return new Promise((resolve, reject) => {
+                Papa.parse(file, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: (results) => resolve(results.data),
+                    error: (error) => reject(error)
+                });
+            });
+        }
+
+        // APIでモデル訓練
+        async function trainModel(serviceDescription, learningData) {
+            const response = await fetch(`${API_BASE_URL}/train`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    service_description: serviceDescription,
+                    learning_data: learningData
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error('モデル訓練に失敗しました');
+            }
+
+            return await response.json();
+        }
+
+        // APIで検索語句を判定
+        async function predictSearchTerms(searchQueries) {
+            const response = await fetch(`${API_BASE_URL}/predict`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    search_queries: searchQueries
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error('判定に失敗しました');
+            }
+
+            return await response.json();
+        }
+
+
+        // 判定実行
+        async function executeJudgment() {
+            try {
+                // バリデーション
+                const serviceDesc = document.getElementById('serviceDescription').value;
+                const searchTermsFile = document.getElementById('searchTermsCsv').files[0];
+
+                if (!serviceDesc.trim()) {
+                    alert('サービス概要を入力してください');
+                    return;
+                }
+
+                if (!searchTermsFile) {
+                    alert('検索語句CSVをアップロードしてください');
+                    return;
+                }
+
+                // ボタン無効化
+                document.getElementById('executeButton').disabled = true;
+                document.getElementById('progressContainer').classList.remove('hidden');
+
+                // 学習データ読み込み
+                const learningDataFile = document.getElementById('learningDataCsv').files[0];
+                if (learningDataFile) {
+                    updateProgress(10, '学習データを読み込み中...');
+                    const learningRows = await readCSV(learningDataFile);
+                    learningData = [];
+                    learningRows.forEach(row => {
+                        const term = row['検索語句'] || row['search_term'] || row['Search term'];
+                        const label = row['判定'] || row['label'] || row['Label'];
+                        if (term && label) {
+                            learningData.push({
+                                search_query: term,
+                                label: label
+                            });
+                        }
+                    });
+                    console.log(`学習データ: ${learningData.length}件`);
+                }
+
+                // モデル訓練（学習データがある場合、または初回）
+                updateProgress(20, 'モデルを訓練中...');
+                try {
+                    const trainResult = await trainModel(serviceDesc, learningData);
+                    console.log('訓練結果:', trainResult);
+                } catch (error) {
+                    console.warn('モデル訓練でエラー:', error);
+                    // 訓練失敗しても続行（既存モデルがあれば使用）
+                }
+
+                // 検索語句CSV読み込み
+                updateProgress(40, '検索語句CSVを読み込み中...');
+                searchTermsData = await readCSV(searchTermsFile);
+                console.log(`検索語句: ${searchTermsData.length}件`);
+
+                // 検索語句列を特定
+                const searchTermColumn = Object.keys(searchTermsData[0]).find(key =>
+                    key.includes('検索語句') || key.includes('Search term') || key.toLowerCase().includes('query')
+                );
+
+                if (!searchTermColumn) {
+                    alert('検索語句列が見つかりません。CSVファイルを確認してください。');
+                    document.getElementById('executeButton').disabled = false;
+                    document.getElementById('progressContainer').classList.add('hidden');
+                    return;
+                }
+
+                // 判定実行（API呼び出し）
+                updateProgress(60, 'API経由で判定を実行中...');
+
+                // 検索語句を抽出
+                const searchQueries = searchTermsData
+                    .map(row => row[searchTermColumn])
+                    .filter(term => term && term.trim());
+
+                // API呼び出し
+                const predictResult = await predictSearchTerms(searchQueries);
+
+                if (!predictResult.success) {
+                    throw new Error(predictResult.error || '判定に失敗しました');
+                }
+
+                // 結果をマージ
+                updateProgress(80, '結果を整形中...');
+                judgmentResults = [];
+                const resultMap = new Map();
+
+                predictResult.results.forEach(r => {
+                    resultMap.set(r.search_query, r);
+                });
+
+                searchTermsData.forEach(row => {
+                    const term = row[searchTermColumn];
+                    if (term && term.trim() && resultMap.has(term)) {
+                        const apiResult = resultMap.get(term);
+                        judgmentResults.push({
+                            ...row,
+                            '検索語句': term,  // 検索語句を明示的に設定
+                            '判定': apiResult.judgement_result === '配信対象' ? '◯' : '✖︎',
+                            '理由': `ML判定（信頼度: ${(apiResult.confidence * 100).toFixed(1)}%）`,
+                            'カテゴリ': apiResult.judgement_result,
+                            '信頼度': apiResult.confidence
+                        });
+                    }
+                });
+
+                updateProgress(100, '完了！');
+
+                // デバッグ：最初の結果を確認
+                if (judgmentResults.length > 0) {
+                    console.log('最初の判定結果サンプル:', judgmentResults[0]);
+                    console.log('利用可能なキー:', Object.keys(judgmentResults[0]));
+                }
+
+                // 結果表示
+                displayResults();
+
+                // ボタン再有効化
+                setTimeout(() => {
+                    document.getElementById('executeButton').disabled = false;
+                    document.getElementById('progressContainer').classList.add('hidden');
+                }, 1000);
+
+            } catch (error) {
+                console.error('エラー:', error);
+                alert('エラーが発生しました: ' + error.message + '\n\nAPIサーバーが起動していることを確認してください。');
+                document.getElementById('executeButton').disabled = false;
+                document.getElementById('progressContainer').classList.add('hidden');
+            }
+        }
+
+        // 進捗更新
+        function updateProgress(percent, text) {
+            document.getElementById('progressBar').style.width = percent + '%';
+            document.getElementById('progressText').textContent = text;
+        }
+
+        // 結果表示
+        function displayResults() {
+            console.log('判定結果件数:', judgmentResults.length);
+
+            const okResults = judgmentResults.filter(r => r['判定'] === '◯');
+            const ngResults = judgmentResults.filter(r => r['判定'] === '✖︎' || r['判定'].includes('✖︎'));
+
+            console.log('◯判定:', okResults.length, '件');
+            console.log('✖判定:', ngResults.length, '件');
+
+            // 統計表示
+            const statsHtml = `
+                <div class="bg-blue-50 rounded-lg p-4">
+                    <div class="text-sm text-gray-600">総件数</div>
+                    <div class="text-2xl font-bold text-gray-900">${judgmentResults.length}件</div>
+                </div>
+                <div class="bg-green-50 rounded-lg p-4">
+                    <div class="text-sm text-gray-600">◯判定（配信OK）</div>
+                    <div class="text-2xl font-bold text-green-600">${okResults.length}件 (${(okResults.length/judgmentResults.length*100).toFixed(1)}%)</div>
+                </div>
+                <div class="bg-red-50 rounded-lg p-4">
+                    <div class="text-sm text-gray-600">✖︎判定（除外推奨）</div>
+                    <div class="text-2xl font-bold text-red-600">${ngResults.length}件 (${(ngResults.length/judgmentResults.length*100).toFixed(1)}%)</div>
+                </div>
+            `;
+            document.getElementById('statsContainer').innerHTML = statsHtml;
+
+            // カテゴリ別統計
+            const categoryCounts = {};
+            judgmentResults.forEach(r => {
+                const cat = r['カテゴリ'] || '不明';
+                categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+            });
+
+            const categoryHtml = Object.entries(categoryCounts)
+                .sort((a, b) => b[1] - a[1])
+                .map(([cat, count]) => {
+                    const percent = (count / judgmentResults.length * 100).toFixed(1);
+                    return `
+                        <div class="flex items-center">
+                            <div class="flex-1">
+                                <div class="flex justify-between mb-1">
+                                    <span class="text-sm font-medium text-gray-700">${cat}</span>
+                                    <span class="text-sm text-gray-500">${count}件 (${percent}%)</span>
+                                </div>
+                                <div class="w-full bg-gray-200 rounded-full h-2">
+                                    <div class="bg-blue-600 h-2 rounded-full" style="width: ${percent}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            document.getElementById('categoryStats').innerHTML = categoryHtml;
+
+            // テーブル表示
+            displayTable('tableBodyOk', okResults.slice(0, 50));
+            displayTable('tableBodyNg', ngResults.slice(0, 50));
+
+            // 結果コンテナを表示
+            document.getElementById('resultsContainer').classList.remove('hidden');
+        }
+
+        // テーブル表示
+        function displayTable(tableId, data) {
+            console.log(`${tableId} にデータ表示:`, data.length, '件');
+            if (data.length > 0) {
+                console.log(`${tableId} 最初の行:`, data[0]);
+            }
+
+            const html = data.map((row, index) => {
+                const query = row['検索語句'] || row['Search term'] || row['search_query'] || '';
+                const hasFeedback = feedbackData.has(query);
+                const feedbackLabel = feedbackData.get(query);
+
+                if (index === 0) {
+                    console.log(`${tableId} 検索語句取得:`, query);
+                }
+
+                return `
+                <tr id="row-${tableId}-${index}" class="${hasFeedback ? 'bg-blue-50' : ''}">
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${query}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm">
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${row['判定'] === '◯' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+                            ${row['判定']}
+                        </span>
+                        ${hasFeedback ? `<span class="ml-2 text-xs text-blue-600">→ ${feedbackLabel}</span>` : ''}
+                    </td>
+                    <td class="px-6 py-4 text-sm text-gray-500">${row['理由'] || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${row['カテゴリ'] || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm">
+                        ${hasFeedback ? `
+                            <span class="inline-flex items-center px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
+                                ✓ 確認済み
+                            </span>
+                        ` : `
+                            <div class="flex space-x-2">
+                                <button
+                                    onclick="confirmCorrect('${query.replace(/'/g, "\\'")}', '${row['カテゴリ'] || ''}')"
+                                    class="px-3 py-1 text-xs bg-green-100 hover:bg-green-200 text-green-800 rounded transition duration-200"
+                                    title="この判定は正しい"
+                                >
+                                    ✓ 正しい
+                                </button>
+                                <button
+                                    onclick="openFeedbackModal('${query.replace(/'/g, "\\'")}', '${row['判定']}')"
+                                    class="px-3 py-1 text-xs bg-red-100 hover:bg-red-200 text-red-800 rounded transition duration-200"
+                                    title="判定を修正"
+                                >
+                                    ✗ 修正
+                                </button>
+                            </div>
+                        `}
+                    </td>
+                </tr>
+            `;
+            }).join('');
+            document.getElementById(tableId).innerHTML = html;
+        }
+
+        // フィードバックモーダルを開く
+        function openFeedbackModal(query, currentJudgment) {
+            currentFeedbackQuery = query;
+            document.getElementById('feedbackQuery').textContent = query;
+            document.getElementById('feedbackCurrent').textContent = currentJudgment;
+            const modal = document.getElementById('feedbackModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        // フィードバックモーダルを閉じる
+        function closeFeedbackModal() {
+            const modal = document.getElementById('feedbackModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            currentFeedbackQuery = null;
+        }
+
+        // 判定が正しいことを確認
+        async function confirmCorrect(query, category) {
+            try {
+                // 現在の判定を取得
+                const row = judgmentResults.find(r => {
+                    const q = r['検索語句'] || r['Search term'] || r['search_query'];
+                    return q === query;
+                });
+                if (!row) {
+                    console.error('検索語句が見つかりません:', query);
+                    return;
+                }
+
+                const currentLabel = row['カテゴリ'] || row['judgement_result'] || (row['判定'] === '◯' ? '配信対象' : '除外対象');
+
+                // フィードバックデータに追加
+                feedbackData.set(query, currentLabel);
+
+                // APIに送信
+                const response = await fetch(`${API_BASE_URL}/correct`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        search_query: query,
+                        correct_label: currentLabel
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('フィードバックの送信に失敗しました');
+                }
+
+                // UI更新
+                updateFeedbackCount();
+                displayResults();
+
+                console.log(`✓ 確認: ${query} -> ${currentLabel}`);
+            } catch (error) {
+                console.error('確認エラー:', error);
+                alert('確認の記録に失敗しました: ' + error.message);
+            }
+        }
+
+        // フィードバック送信
+        async function submitFeedback(correctLabel) {
+            if (!currentFeedbackQuery) return;
+
+            try {
+                // フィードバックデータに追加
+                feedbackData.set(currentFeedbackQuery, correctLabel);
+
+                // APIに送信
+                const response = await fetch(`${API_BASE_URL}/correct`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        search_query: currentFeedbackQuery,
+                        correct_label: correctLabel
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('フィードバックの送信に失敗しました');
+                }
+
+                // モーダルを閉じる
+                closeFeedbackModal();
+
+                // UI更新
+                updateFeedbackCount();
+                displayResults();
+
+                console.log(`✓ 修正: ${currentFeedbackQuery} -> ${correctLabel}`);
+            } catch (error) {
+                console.error('フィードバックエラー:', error);
+                alert('フィードバックの送信に失敗しました: ' + error.message);
+            }
+        }
+
+        // フィードバック件数更新
+        function updateFeedbackCount() {
+            document.getElementById('feedbackCount').textContent = feedbackData.size;
+        }
+
+        // 再学習実行
+        async function retrainModel() {
+            if (feedbackData.size === 0) {
+                alert('フィードバックデータがありません。\n判定結果を確認または修正してから再学習してください。');
+                return;
+            }
+
+            if (!confirm(`${feedbackData.size}件のフィードバックデータで再学習しますか？`)) {
+                return;
+            }
+
+            try {
+                document.getElementById('retrainButton').disabled = true;
+                document.getElementById('retrainButton').textContent = '再学習中...';
+
+                // フィードバックデータを配列に変換
+                const feedbackArray = Array.from(feedbackData.entries()).map(([query, label]) => ({
+                    search_query: query,
+                    label: label
+                }));
+
+                // 再訓練API呼び出し
+                const serviceDesc = document.getElementById('serviceDescription').value;
+                const response = await fetch(`${API_BASE_URL}/train`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        service_description: serviceDesc,
+                        learning_data: feedbackArray
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('再学習に失敗しました');
+                }
+
+                const result = await response.json();
+                console.log('再学習結果:', result);
+
+                alert(`再学習が完了しました！\n訓練精度: ${(result.results.train_accuracy * 100).toFixed(1)}%`);
+
+                // ボタンを元に戻す
+                document.getElementById('retrainButton').disabled = false;
+                document.getElementById('retrainButton').textContent = '🔄 フィードバックで再学習';
+
+            } catch (error) {
+                console.error('再学習エラー:', error);
+                alert('再学習に失敗しました: ' + error.message);
+
+                // ボタンを元に戻す
+                document.getElementById('retrainButton').disabled = false;
+                document.getElementById('retrainButton').textContent = '🔄 フィードバックで再学習';
+            }
+        }
+
+        // CSV ダウンロード
+        function downloadCSV() {
+            const csv = Papa.unparse(judgmentResults);
+            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+
+            const now = new Date();
+            const timestamp = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
+
+            link.setAttribute('href', url);
+            link.setAttribute('download', `labeled_search_terms_${timestamp}.csv`);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+    </script>
+</body>
+</html>
